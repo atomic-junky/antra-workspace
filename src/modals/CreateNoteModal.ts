@@ -1,94 +1,128 @@
-import { App, Modal, Notice, Setting, TFile, SettingGroup } from 'obsidian';
+import { App, Modal, Notice, Setting, SettingGroup, TFile } from 'obsidian';
+import type { TemplateProperty } from '../services/templates';
+
+type FileType = 'note' | 'resource';
+
+export interface CreateNoteModalSettings {
+	file: TFile;
+	fileType: FileType;
+	fileName: string;
+	templates: TFile[];
+	templatePath: string;
+}
 
 export class CreateNoteModal extends Modal {
-    private name = '';
-    private useTemplate: boolean;
-    private templatePath: string;
+	private settings: CreateNoteModalSettings;
 
-    constructor(
-        app: App,
-        private templates: TFile[],
-        private onSubmit: (name: string, template: TFile | null) => Promise<void>,
-    ) {
-        super(app);
-        this.useTemplate = false;
-        this.templatePath = templates[0]?.path ?? '';
-    }
+	constructor(
+		app: App,
+		private file: TFile,
+		private templates: TFile[],
+		private onSubmit: (
+			settings: CreateNoteModalSettings,
+		) => Promise<void>,
+		private onDismiss: () => void,
+	) {
+		super(app);
+		this.settings = {
+			file: this.file,
+			fileType: 'note',
+			fileName: this.file.basename,
+			templates: this.templates,
+			templatePath: templates[0]?.path ?? '',
+		};
+	}
 
-    onOpen() {
-        this.setTitle('Create a new note');
+	onOpen() {
+		this.setTitle('New note created');
 
-        new Setting(this.contentEl)
+		new Setting(this.contentEl)
             .setName('Name')
-            .addText(text => {
-                text.setPlaceholder('Note name').onChange(v => (this.name = v));
-                text.inputEl.addEventListener('keydown', e => {
-                    if (e.key === 'Enter') void this.submit();
-                });
-                window.setTimeout(() => text.inputEl.focus(), 0);
-            });
+			.addText(text => {
+				text.setValue(this.settings.fileName)
+					.setPlaceholder('Note name')
+					.onChange((value) => {
+						this.settings.fileName = value;
+					}
+				);
+			});
+		
+		const templateGroup: SettingGroup = new SettingGroup(this.contentEl);
+		let templateSetting: Setting | null = null;
 
-        const templateGroup: SettingGroup = new SettingGroup(this.contentEl);
-        let templateSetting: Setting | null = null;
+		templateGroup.addSetting((setting) =>
+			setting
+				.setName('File type')
+				.setDesc('Select the type of file to create.')
+				.addDropdown((dropdown) => {
+					for (const option of ['note', 'resource']) {
+						if (option === 'resource' && this.templates.length === 0) continue;
+						
+						dropdown.addOption(option, option);
+					}
+					dropdown
+						.setValue(this.settings.fileType)
+						.onChange((value) => {
+							this.settings.fileType = value as FileType;
+							templateSetting?.settingEl.toggle(value === 'resource');
+						});
+				}
+		));
 
-        templateGroup.addSetting(setting => {
-            setting
-                .setName('Create a resource')
-                .setDesc(
-                    this.templates.length === 0
-                        ? 'No template found in the configured folder.'
-                        : 'Use a template to create the resource.',
-                )
-                .setDisabled(this.templates.length === 0)
-                .addToggle(toggle => {
-                    toggle
-                        .setValue(this.useTemplate)
-                        .setDisabled(this.templates.length === 0)
-                        .onChange(v => {
-                            this.useTemplate = v;
-                            templateSetting?.settingEl.toggle(v);
-                        });
-                });
-        });
+		templateGroup.addSetting(setting => {
+			setting
+				.setName('Template')
+				.setDesc('Select the template for this resource.')
+				.addDropdown((dropdown) => {
+					for (const template of this.templates) {
+						dropdown.addOption(template.path, template.basename);
+					}
+					dropdown
+						.setValue(this.settings.templatePath)
+						.onChange((value) => {
+							this.settings.templatePath = value;
+						});
+				});
+			
+			templateSetting = setting;
+            setting.settingEl.toggle(this.settings.fileType === 'resource' && this.templates.length > 0);
+		});
 
-        templateGroup.addSetting(setting => {
-            setting
-                .setName('Template')
-                .setDesc('Select a template to use when creating the resource.')
-                .addDropdown(dd => {
-                    for (const t of this.templates) dd.addOption(t.path, t.basename);
-                    dd.setValue(this.templatePath).onChange(v => (this.templatePath = v));
-                });
+		new Setting(this.contentEl)
+			.addButton((button) =>
+				button
+					.setButtonText('Cancel')
+					.onClick(() => this.close()),
+			)
+			.addButton((button) =>
+				button
+					.setButtonText('Save changes')
+					.setCta()
+					.onClick(() => void this.submit()),
+			);
+	}
 
-            templateSetting = setting;
-            setting.settingEl.toggle(this.useTemplate);
-        });
+	private async submit() {
+		const template = this.templates.find(
+			(item) => item.path === this.settings.templatePath,
+		);
+		if (!template) {
+			new Notice('Choose a template to create this resource.');
+			return;
+		}
 
-        templateGroup.addSetting(setting => {
-            setting
-                .addButton(btn =>
-                    btn
-                        .setButtonText('Create')
-                        .setCta()
-                        .onClick(() => void this.submit()),
-                );
-        });
-    }
+		try {
+			await this.onSubmit(this.settings);
+			this.close();
+		} catch (error) {
+			const message =
+				error instanceof Error ? error.message : 'Unknown error';
+			new Notice(`Could not create resource: ${message}`);
+		}
+	}
 
-    private async submit() {
-        const name = this.name.trim();
-        if (!name) {
-            new Notice('You must give the note a name.');
-            return;
-        }
-        const template = this.useTemplate
-            ? this.templates.find(t => t.path === this.templatePath) ?? null
-            : null;
-        this.close();
-        await this.onSubmit(name, template);
-    }
-
-    onClose() {
-        this.contentEl.empty();
-    }
+	onClose() {
+		this.contentEl.empty();
+		this.onDismiss();
+	}
 }

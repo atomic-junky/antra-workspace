@@ -12,10 +12,6 @@ div {
 	container-name: page-sizer;
 }
 
-*.antra-hidden {
-	display: none !important;
-}
-
 .antra-infobox-host {
 	position: relative;
 	float: right;
@@ -228,6 +224,11 @@ div {
 .antra-infobox span[role=link]:hover {
 	color: var(--link-color-hover);
 	text-decoration-line: var(--link-decoration-hover);
+}
+
+.antra-properties-group {
+	padding: var(--size-4-4);
+	
 }
 
 @container page-sizer (max-width: 600px) {
