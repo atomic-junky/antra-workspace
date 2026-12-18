@@ -1,4 +1,4 @@
-import { FileManager, TFile } from "obsidian";
+import { TFile } from "obsidian";
 import AntraPlugin from "../main";
 import { type Service } from "../types";
 import { CreateNoteModal, type CreateNoteModalSettings } from "./CreateNoteModal";
@@ -25,7 +25,7 @@ export class ModalService implements Service {
         this.pendingFiles = [];
         this.activeModal?.close();
         this.activeModal = null;
-        this.plugin.app.workspace.off('layout-ready', this.openNextModal);
+        this.plugin.app.workspace.off('layout-ready', () => this.openNextModal());
     }
 
     private openNextModal() {

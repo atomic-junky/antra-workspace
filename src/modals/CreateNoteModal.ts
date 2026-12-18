@@ -1,5 +1,4 @@
 import { App, Modal, Notice, Setting, SettingGroup, TFile } from 'obsidian';
-import type { TemplateProperty } from '../services/templates';
 
 type FileType = 'note' | 'resource';
 
