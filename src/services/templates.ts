@@ -1,11 +1,11 @@
-import { TFile, normalizePath, Notice, TFolder } from 'obsidian';
+import { TFile, normalizePath, Notice } from 'obsidian';
 import { detectKind } from '../infobox/fields/registry';
 import AntraPlugin from '../main';
 import { ImageSuggestModal } from '../modals/ImageSuggestModal';
 import { NoteSuggestModal } from '../modals/NoteSuggestModal';
 import { type Service } from '../types';
 import { InfoboxView, VIEW_TYPE } from '../infobox/InfoBoxView';
-import { getCachedFrontmatter, updateFrontmatter } from './frontmatter';
+import { getCachedFrontmatter, updateFrontmatter, type Frontmatter } from './frontmatter';
 
 const LINK_KEY: string = 'antra-template';
 const IMAGE_KEY = 'antra-image';
@@ -16,7 +16,12 @@ type InfoboxRow = {
 	frontmatterKey: Frontmatter;
 	isAssignedTemplate: boolean;
 };
-type Frontmatter = Record<string, unknown>;
+
+export type TemplateProperty = {
+	key: string;
+	value: unknown;
+	kind: string;
+};
 
 export type InfoboxData = NonNullable<
 	ReturnType<TemplateService['getInfoboxData']>
@@ -310,20 +315,6 @@ export class TemplateService implements Service {
 			.replace(/{{\s*time\s*}}/g, now.format('HH:mm'));
 	}
 
-	async createResource(template: TFile, name: string, targetFolder: string) {
-		const raw = await this.read(template);
-		const content = this.applyVariables(raw, name);
-
-		const path = normalizePath(`${targetFolder}/${name}.md`);
-		const file = await this.plugin.app.vault.create(path, content);
-
-		await updateFrontmatter(this.plugin.app, file, (fm) => {
-			fm[LINK_KEY] = `[[${template.basename}]]`;
-		});
-
-		await this.plugin.app.workspace.getLeaf(false).openFile(file);
-	}
-
     async setProperty(path: string, key: string, value: unknown) {
         const file = this.plugin.app.vault.getAbstractFileByPath(path);
         if (!(file instanceof TFile)) return;
@@ -332,30 +323,21 @@ export class TemplateService implements Service {
         });
     }
 
-	async createNote(name: string, template: TFile | null, folder?: TFolder) {
-		const activePath =
-			this.plugin.app.workspace.getActiveFile()?.path ?? '';
-		const parent =
-			folder ?? this.plugin.app.fileManager.getNewFileParent(activePath);
-		const path = normalizePath(`${parent.path}/${name}.md`);
-
-		if (this.plugin.app.vault.getAbstractFileByPath(path)) {
-			new Notice(`« ${name} » existe déjà.`);
-			return;
+	async applyTemplateToNote(
+		resource: TFile,
+		template: TFile,
+	) {
+		const content = await this.plugin.app.vault.cachedRead(resource);
+		if (!content.trim()) {
+			await this.plugin.app.vault.modify(
+				resource,
+				this.applyVariables(await this.read(template), resource.basename),
+			);
 		}
 
-		const content = template
-			? this.applyVariables(await this.read(template), name)
-			: '';
-		const file = await this.plugin.app.vault.create(path, content);
-
-		if (template) {
-			await updateFrontmatter(this.plugin.app, file, (fm) => {
-				fm[LINK_KEY] = `[[${template.basename}]]`;
-			});
-		}
-
-		await this.plugin.app.workspace.getLeaf(false).openFile(file);
+		await updateFrontmatter(this.plugin.app, resource, (fm) => {
+			fm[LINK_KEY] = `[[${template.basename}]]`;
+		});
 	}
 
     pickNote(sourcePath: string, onChoose: (link: string) => void) {

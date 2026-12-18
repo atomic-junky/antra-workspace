@@ -1,58 +1,66 @@
-import { setIcon, TFolder } from "obsidian";
+import { FileManager, TFile } from "obsidian";
 import AntraPlugin from "../main";
 import { type Service } from "../types";
-import { CreateNoteModal } from "./CreateNoteModal";
+import { CreateNoteModal, type CreateNoteModalSettings } from "./CreateNoteModal";
 
 export class ModalService implements Service {
+    private pendingFiles: TFile[] = [];
+    private activeModal: CreateNoteModal | null = null;
+
     constructor(public plugin: AntraPlugin, public getFolder: () => string) {}
 
     onLoad() {
-        this.plugin.app.workspace.onLayoutReady(() => this.patchExplorerButtons());
-        this.plugin.registerEvent(this.plugin.app.workspace.on('layout-change', () => this.patchExplorerButtons()));
-        this.plugin.registerEvent(
-            this.plugin.app.workspace.on('file-menu', (menu, file) => {
-                if (!(file instanceof TFolder)) return;
-                menu.addItem(item =>
-                    item
-                        .setTitle('Nouvelle note')
-                        .setIcon('edit')
-                        .setSection('action-primary')
-                        .onClick(() => this.openCreateModal(file)),
-                );
-            }),
-        );
+        this.plugin.app.workspace.onLayoutReady(() => {
+            this.plugin.registerEvent(
+                this.plugin.app.vault.on('create', (file) => {
+                    if (!(file instanceof TFile) || file.extension.toLowerCase() !== 'md') return;
+                    this.pendingFiles.push(file);
+                    this.openNextModal();
+                }),
+            );
+        });
     }
 
     onUnload() {
-        activeDocument.querySelectorAll('.antra-new-note').forEach(el => el.remove());
-        activeDocument.querySelectorAll('.antra-hidden').forEach(el => el.removeClass('antra-hidden'));
+        this.pendingFiles = [];
+        this.activeModal?.close();
+        this.activeModal = null;
+        this.plugin.app.workspace.off('layout-ready', this.openNextModal);
     }
-    
-    private patchExplorerButtons() {
-        for (const leaf of this.plugin.app.workspace.getLeavesOfType('file-explorer')) {
-            const container = leaf.view.containerEl.querySelector('.nav-buttons-container');
-            if (!container || container.querySelector('.antra-new-note')) continue;
 
-            const original = container.querySelector<HTMLElement>('.nav-action-button');
-            if (!original) continue;
-
-            const btn = createDiv({
-                cls: 'clickable-icon nav-action-button antra-new-note',
-                attr: { 'aria-label': 'Nouvelle note' },
-            });
-            setIcon(btn, 'file-plus');
-            btn.addEventListener('click', () => this.openCreateModal());
-
-            original.before(btn);
-            original.addClass('antra-hidden');
+    private openNextModal() {
+        if (this.activeModal) return;
+        const file: TFile | undefined = this.pendingFiles.shift();
+        if (!file) return;
+        if (this.plugin.app.vault.getAbstractFileByPath(file.path) !== file) {
+            this.openNextModal();
+            return;
         }
-    }
-    
-    private openCreateModal(folder?: TFolder) {
-        new CreateNoteModal(
+
+        this.activeModal = new CreateNoteModal(
             this.plugin.app,
+            file,
             this.plugin.templateService.getTemplates(),
-            (name, template) => this.plugin.templateService.createNote(name, template, folder),
-        ).open();
+            (settings: CreateNoteModalSettings) =>
+                this.onModalSubmit(settings),
+            () => {
+                this.activeModal = null;
+                this.openNextModal();
+            }
+        );
+        this.activeModal.open();
+    }
+
+    private async onModalSubmit(settings: CreateNoteModalSettings) {
+        const regex = new RegExp(`${settings.file.name}$`);
+        const newPath = settings.file.path.replace(regex, `${settings.fileName}.${settings.file.extension}`);
+        await this.plugin.app.fileManager.renameFile(settings.file, newPath);
+
+        if (settings.fileType === 'resource' && settings.templates.length > 0 && settings.templatePath) {
+            await this.plugin.templateService.applyTemplateToNote(
+                settings.file,
+                settings.templates.find((t) => t.path === settings.templatePath) ?? settings.templates[0]!
+            );
+        };
     }
 }
