@@ -106,7 +106,7 @@ export class CreateNoteModal extends Modal {
 		const template = this.templates.find(
 			(item) => item.path === this.settings.templatePath,
 		);
-		if (!template) {
+		if (this.settings.fileType === 'resource' && !template) {
 			new Notice('Choose a template to create this resource.');
 			return;
 		}
